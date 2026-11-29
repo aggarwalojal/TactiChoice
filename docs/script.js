@@ -1,0 +1,1 @@
+console.log("TactiChoice website loaded");
