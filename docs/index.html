@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
   <title>TactiChoice</title>
+
   <link rel="stylesheet" href="style.css">
 </head>
 
@@ -12,11 +14,15 @@
   <h1>TactiChoice</h1>
   <p>Personalized tactile alerts</p>
 
+  <!-- Bluetooth connection -->
   <button id="connectButton">
     Connect TactiChoice
   </button>
 
+
+  <!-- Pattern 1 -->
   <h2>Pattern 1</h2>
+
   <p>Short – Short</p>
 
   <input
@@ -29,7 +35,10 @@
     Test Pattern 1
   </button>
 
+
+  <!-- Pattern 2 -->
   <h2>Pattern 2</h2>
+
   <p>Long vibration</p>
 
   <input
@@ -38,9 +47,76 @@
     placeholder="What does Pattern 2 mean?"
   >
 
-    <button id="pattern2Button">
-        Test Pattern 2
-    </button>
-<script src="script.js?v=999"></script>
+  <button id="pattern2Button">
+    Test Pattern 2
+  </button>
+
+
+  <hr>
+
+
+  <!-- Scheduled Alert -->
+  <h2>Scheduled Alert</h2>
+
+  <p>
+    Choose when you want TactiChoice to vibrate.
+  </p>
+
+
+  <label for="alertTime">
+    Alert Time
+  </label>
+
+  <br>
+
+  <input
+    id="alertTime"
+    type="time"
+  >
+
+
+  <br><br>
+
+
+  <label for="schedulePattern">
+    Vibration Pattern
+  </label>
+
+  <br>
+
+  <select id="schedulePattern">
+
+    <option value="A">
+      Pattern 1 - Short Short
+    </option>
+
+    <option value="B">
+      Pattern 2 - Long
+    </option>
+
+  </select>
+
+
+  <br><br>
+
+
+  <button id="setScheduleButton">
+    Set Daily Alert
+  </button>
+
+
+  <button id="clearScheduleButton">
+    Clear Alert
+  </button>
+
+
+  <p id="scheduleStatus">
+    No alert scheduled.
+  </p>
+
+
+  <!-- JavaScript -->
+<script src="script.js?v=1001"></script>
+
 </body>
 </html>
