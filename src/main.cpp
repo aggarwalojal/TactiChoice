@@ -2,108 +2,157 @@
 #include <NimBLEDevice.h>
 #include <sys/time.h>
 #include <time.h>
+#include <vector>
+
 
 const int motorPin = 25;
+
 const int button1Pin = 26;
 const int button2Pin = 27;
 
-#define SERVICE_UUID "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
-#define CHARACTERISTIC_UUID "beb5483e-36e1-4688-b7f5-ea07361b26a8"
+
+#define SERVICE_UUID \
+  "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
+
+#define CHARACTERISTIC_UUID \
+  "beb5483e-36e1-4688-b7f5-ea07361b26a8"
 
 
-// -------------------------
-// BLUETOOTH COMMAND
-// -------------------------
+// ============================
+// ALERT STRUCTURE
+// ============================
 
-volatile char bluetoothCommand = '\0';
+struct AlertSchedule {
+
+  int hour;
+
+  int minute;
+
+  int buzzDuration;
+
+  int pauseDuration;
+
+  int repeats;
+
+  int lastTriggeredDay;
+};
 
 
-// -------------------------
-// CLOCK / SCHEDULE
-// -------------------------
+std::vector<AlertSchedule>
+  schedules;
+
+
+// ============================
+// CLOCK
+// ============================
 
 bool clockSynced = false;
-bool scheduleEnabled = false;
 
-int scheduleHour = 0;
-int scheduleMinute = 0;
-
-char schedulePattern = 'A';
-
-// Example:
-// Eastern Standard Time = -300
-// Eastern Daylight Time = -240
 int timezoneOffsetMinutes = 0;
 
-// Prevents the alert from buzzing
-// repeatedly during the same minute
-int lastTriggeredDay = -1;
+
+// ============================
+// PENDING TEST VIBRATION
+// ============================
+
+volatile bool
+  pendingVibration = false;
+
+int pendingBuzz = 0;
+
+int pendingPause = 0;
+
+int pendingRepeats = 0;
 
 
-// =========================
-// PATTERN 1
-// Short - Short
-// =========================
+// ============================
+// PLAY CUSTOM VIBRATION
+// ============================
 
-void playPattern1() {
+void playVibration(
+  int buzzDuration,
+  int pauseDuration,
+  int repeats
+) {
 
-  digitalWrite(motorPin, HIGH);
-  delay(200);
-
-  digitalWrite(motorPin, LOW);
-  delay(200);
-
-  digitalWrite(motorPin, HIGH);
-  delay(200);
-
-  digitalWrite(motorPin, LOW);
-}
+  buzzDuration =
+    constrain(
+      buzzDuration,
+      50,
+      1200
+    );
 
 
-// =========================
-// PATTERN 2
-// Long
-// =========================
-
-void playPattern2() {
-
-  digitalWrite(motorPin, HIGH);
-  delay(800);
-
-  digitalWrite(motorPin, LOW);
-}
+  pauseDuration =
+    constrain(
+      pauseDuration,
+      0,
+      1200
+    );
 
 
-// =========================
-// PLAY SELECTED PATTERN
-// =========================
+  repeats =
+    constrain(
+      repeats,
+      1,
+      8
+    );
 
-void playPattern(char pattern) {
 
-  if (pattern == 'A') {
-    playPattern1();
+  for (
+    int i = 0;
+    i < repeats;
+    i++
+  ) {
+
+    digitalWrite(
+      motorPin,
+      HIGH
+    );
+
+
+    delay(
+      buzzDuration
+    );
+
+
+    digitalWrite(
+      motorPin,
+      LOW
+    );
+
+
+    if (
+      i <
+      repeats - 1
+    ) {
+
+      delay(
+        pauseDuration
+      );
+    }
   }
-
-  else if (pattern == 'B') {
-    playPattern2();
-  }
 }
 
 
-// =========================
-// BLUETOOTH CALLBACK
-// =========================
+// ============================
+// BLE CALLBACK
+// ============================
 
 class CommandCallbacks :
   public NimBLECharacteristicCallbacks {
 
   void onWrite(
-    NimBLECharacteristic* pCharacteristic,
-    NimBLEConnInfo& connInfo
+    NimBLECharacteristic*
+      characteristic,
+
+    NimBLEConnInfo&
+      connInfo
   ) override {
 
     std::string value =
-      pCharacteristic->getValue();
+      characteristic
+        ->getValue();
 
 
     if (value.empty()) {
@@ -111,59 +160,46 @@ class CommandCallbacks :
     }
 
 
-    Serial.print("Received: ");
-    Serial.println(value.c_str());
+    Serial.print(
+      "Received: "
+    );
+
+    Serial.println(
+      value.c_str()
+    );
 
 
-    // ---------------------
-    // MANUAL PATTERN 1
-    // ---------------------
-
-    if (value == "A") {
-
-      bluetoothCommand = 'A';
-
-      return;
-    }
-
-
-    // ---------------------
-    // MANUAL PATTERN 2
-    // ---------------------
-
-    if (value == "B") {
-
-      bluetoothCommand = 'B';
-
-      return;
-    }
-
-
-    // ---------------------
-    // CLOCK SYNC
-    //
-    // Website sends:
+    // ========================
+    // TIME
     //
     // T1795993200
-    //
-    // T = time
-    // number = Unix time
-    // ---------------------
+    // ========================
 
-    if (value[0] == 'T') {
+    if (
+      value[0] == 'T'
+    ) {
 
       long epoch =
         atol(
-          value.substr(1).c_str()
+          value
+            .substr(1)
+            .c_str()
         );
 
 
-      if (epoch > 1000000000) {
+      if (
+        epoch >
+        1000000000
+      ) {
 
         struct timeval tv;
 
-        tv.tv_sec = epoch;
-        tv.tv_usec = 0;
+        tv.tv_sec =
+          epoch;
+
+        tv.tv_usec =
+          0;
+
 
         settimeofday(
           &tv,
@@ -171,147 +207,195 @@ class CommandCallbacks :
         );
 
 
-        clockSynced = true;
+        clockSynced =
+          true;
 
 
         Serial.println(
-          "Clock synchronized!"
+          "Clock synchronized."
         );
-
-        Serial.print(
-          "Epoch time: "
-        );
-
-        Serial.println(epoch);
       }
+
 
       return;
     }
 
 
-    // ---------------------
-    // SET SCHEDULE
+    // ========================
+    // TIMEZONE
     //
-    // Example:
-    //
-    // S1830A-300
-    //
-    // S     = schedule
-    // 18    = hour
-    // 30    = minute
-    // A     = Pattern 1
-    // -300  = timezone offset
-    // ---------------------
+    // Z-300
+    // ========================
 
     if (
-      value[0] == 'S' &&
-      value.length() >= 7
+      value[0] == 'Z'
     ) {
 
-      int hour =
+      timezoneOffsetMinutes =
         atoi(
-          value.substr(
-            1,
-            2
-          ).c_str()
+          value
+            .substr(1)
+            .c_str()
         );
 
 
-      int minute =
-        atoi(
-          value.substr(
-            3,
-            2
-          ).c_str()
+      Serial.print(
+        "Timezone offset: "
+      );
+
+      Serial.println(
+        timezoneOffsetMinutes
+      );
+
+
+      return;
+    }
+
+
+    // ========================
+    // CLEAR ALL SCHEDULES
+    //
+    // C
+    // ========================
+
+    if (
+      value == "C"
+    ) {
+
+      schedules.clear();
+
+
+      Serial.println(
+        "All schedules cleared."
+      );
+
+
+      return;
+    }
+
+
+    // ========================
+    // ADD SCHEDULE
+    //
+    // S8,30,200,200,2
+    //
+    // hour
+    // minute
+    // buzz
+    // pause
+    // repeats
+    // ========================
+
+    if (
+      value[0] == 'S'
+    ) {
+
+      int hour;
+      int minute;
+
+      int buzz;
+
+      int pause;
+
+      int repeats;
+
+
+      int parsed =
+        sscanf(
+          value.c_str(),
+          "S%d,%d,%d,%d,%d",
+
+          &hour,
+          &minute,
+          &buzz,
+          &pause,
+          &repeats
         );
 
 
-      char pattern =
-        value[5];
-
-
-      int offset =
-        atoi(
-          value.substr(
-            6
-          ).c_str()
-        );
-
-
-      // Validate values
       if (
-        hour >= 0 &&
-        hour <= 23 &&
-        minute >= 0 &&
-        minute <= 59 &&
-        (
-          pattern == 'A' ||
-          pattern == 'B'
-        )
+        parsed == 5
+        &&
+        hour >= 0
+        &&
+        hour <= 23
+        &&
+        minute >= 0
+        &&
+        minute <= 59
       ) {
 
-        scheduleHour =
+        AlertSchedule alert;
+
+
+        alert.hour =
           hour;
 
-        scheduleMinute =
+        alert.minute =
           minute;
 
-        schedulePattern =
-          pattern;
 
-        timezoneOffsetMinutes =
-          offset;
+        alert.buzzDuration =
+          constrain(
+            buzz,
+            50,
+            1200
+          );
 
-        scheduleEnabled =
-          true;
 
-        lastTriggeredDay =
+        alert.pauseDuration =
+          constrain(
+            pause,
+            0,
+            1200
+          );
+
+
+        alert.repeats =
+          constrain(
+            repeats,
+            1,
+            8
+          );
+
+
+        alert.lastTriggeredDay =
           -1;
 
 
-        Serial.println(
-          "Daily schedule saved!"
+        schedules.push_back(
+          alert
         );
 
 
         Serial.print(
-          "Time: "
+          "Schedule added: "
         );
 
-        if (scheduleHour < 10) {
-          Serial.print("0");
-        }
-
         Serial.print(
-          scheduleHour
+          hour
         );
 
         Serial.print(":");
 
-        if (scheduleMinute < 10) {
+        if (
+          minute < 10
+        ) {
+
           Serial.print("0");
         }
 
         Serial.println(
-          scheduleMinute
+          minute
         );
 
 
         Serial.print(
-          "Pattern: "
+          "Total schedules: "
         );
 
         Serial.println(
-          schedulePattern
-        );
-
-
-        Serial.print(
-          "Timezone offset: "
-        );
-
-        Serial.println(
-          timezoneOffsetMinutes
+          schedules.size()
         );
       }
 
@@ -320,18 +404,66 @@ class CommandCallbacks :
     }
 
 
-    // ---------------------
-    // CLEAR SCHEDULE
-    // ---------------------
+    // ========================
+    // PLAY CUSTOM VIBRATION
+    //
+    // P200,200,2
+    // ========================
 
-    if (value == "X") {
+    if (
+      value[0] == 'P'
+    ) {
 
-      scheduleEnabled =
-        false;
+      int buzz;
 
-      Serial.println(
-        "Daily alert cleared."
-      );
+      int pause;
+
+      int repeats;
+
+
+      int parsed =
+        sscanf(
+          value.c_str(),
+          "P%d,%d,%d",
+
+          &buzz,
+          &pause,
+          &repeats
+        );
+
+
+      if (
+        parsed == 3
+      ) {
+
+        pendingBuzz =
+          constrain(
+            buzz,
+            50,
+            1200
+          );
+
+
+        pendingPause =
+          constrain(
+            pause,
+            0,
+            1200
+          );
+
+
+        pendingRepeats =
+          constrain(
+            repeats,
+            1,
+            8
+          );
+
+
+        pendingVibration =
+          true;
+      }
+
 
       return;
     }
@@ -339,32 +471,28 @@ class CommandCallbacks :
 };
 
 
-CommandCallbacks commandCallbacks;
+CommandCallbacks
+  commandCallbacks;
 
 
-// =========================
-// CHECK CURRENT TIME
-// =========================
+// ============================
+// CHECK ALL ALERTS
+// ============================
 
-void checkScheduledAlert() {
+void checkScheduledAlerts() {
 
-  if (!clockSynced) {
+  if (
+    !clockSynced
+  ) {
+
     return;
   }
 
 
-  if (!scheduleEnabled) {
-    return;
-  }
-
-
-  // Get current Unix time
   time_t now =
     time(nullptr);
 
 
-  // Convert UTC to user's
-  // local time
   time_t localNow =
     now +
     (
@@ -382,7 +510,6 @@ void checkScheduledAlert() {
   );
 
 
-  // Unique number representing today
   int dayKey =
     (
       (
@@ -395,51 +522,54 @@ void checkScheduledAlert() {
     currentTime.tm_yday;
 
 
-  // Is it the scheduled time?
-  if (
-    currentTime.tm_hour
-      == scheduleHour
-    &&
-    currentTime.tm_min
-      == scheduleMinute
-    &&
-    lastTriggeredDay
-      != dayKey
+  for (
+    auto &alert :
+    schedules
   ) {
 
-    // Mark today as already triggered
-    lastTriggeredDay =
-      dayKey;
+    if (
+      currentTime.tm_hour
+        == alert.hour
+
+      &&
+
+      currentTime.tm_min
+        == alert.minute
+
+      &&
+
+      alert.lastTriggeredDay
+        != dayKey
+    ) {
+
+      alert.lastTriggeredDay =
+        dayKey;
 
 
-    Serial.println(
-      "SCHEDULED ALERT!"
-    );
+      Serial.println(
+        "Scheduled alert triggered!"
+      );
 
 
-    Serial.print(
-      "Playing Pattern "
-    );
-
-    Serial.println(
-      schedulePattern
-    );
-
-
-    playPattern(
-      schedulePattern
-    );
+      playVibration(
+        alert.buzzDuration,
+        alert.pauseDuration,
+        alert.repeats
+      );
+    }
   }
 }
 
 
-// =========================
+// ============================
 // SETUP
-// =========================
+// ============================
 
 void setup() {
 
-  Serial.begin(115200);
+  Serial.begin(
+    115200
+  );
 
 
   pinMode(
@@ -471,38 +601,47 @@ void setup() {
   );
 
 
-  // -------------------------
-  // START BLUETOOTH
-  // -------------------------
-
   NimBLEDevice::init(
     "TactiChoice"
   );
 
 
   NimBLEServer* server =
-    NimBLEDevice::createServer();
+    NimBLEDevice::
+      createServer();
+
+
+  server
+    ->advertiseOnDisconnect(
+      true
+    );
 
 
   NimBLEService* service =
-    server->createService(
-      SERVICE_UUID
-    );
+    server
+      ->createService(
+        SERVICE_UUID
+      );
 
 
   NimBLECharacteristic*
     characteristic =
-      service->createCharacteristic(
-        CHARACTERISTIC_UUID,
+      service
+        ->createCharacteristic(
 
-        NIMBLE_PROPERTY::WRITE |
-        NIMBLE_PROPERTY::WRITE_NR
-      );
+          CHARACTERISTIC_UUID,
+
+          NIMBLE_PROPERTY::WRITE
+          |
+          NIMBLE_PROPERTY::WRITE_NR
+
+        );
 
 
-  characteristic->setCallbacks(
-    &commandCallbacks
-  );
+  characteristic
+    ->setCallbacks(
+      &commandCallbacks
+    );
 
 
   service->start();
@@ -510,7 +649,8 @@ void setup() {
 
   NimBLEAdvertising*
     advertising =
-      NimBLEDevice::getAdvertising();
+      NimBLEDevice::
+        getAdvertising();
 
 
   advertising->setName(
@@ -518,9 +658,10 @@ void setup() {
   );
 
 
-  advertising->addServiceUUID(
-    SERVICE_UUID
-  );
+  advertising
+    ->addServiceUUID(
+      SERVICE_UUID
+    );
 
 
   advertising->start();
@@ -530,39 +671,40 @@ void setup() {
     "TactiChoice Ready"
   );
 
+
   Serial.println(
     "Bluetooth advertising..."
   );
 }
 
 
-// =========================
-// MAIN LOOP
-// =========================
+// ============================
+// LOOP
+// ============================
 
 void loop() {
 
 
-  // -------------------------
   // PHYSICAL BUTTON 1
-  // -------------------------
-
   if (
-    digitalRead(button1Pin)
-      == LOW
+    digitalRead(
+      button1Pin
+    )
+    == LOW
   ) {
 
-    Serial.println(
-      "Physical Button: Pattern 1"
+    playVibration(
+      200,
+      200,
+      2
     );
 
 
-    playPattern1();
-
-
     while (
-      digitalRead(button1Pin)
-        == LOW
+      digitalRead(
+        button1Pin
+      )
+      == LOW
     ) {
 
       delay(10);
@@ -570,26 +712,26 @@ void loop() {
   }
 
 
-  // -------------------------
   // PHYSICAL BUTTON 2
-  // -------------------------
-
   if (
-    digitalRead(button2Pin)
-      == LOW
+    digitalRead(
+      button2Pin
+    )
+    == LOW
   ) {
 
-    Serial.println(
-      "Physical Button: Pattern 2"
+    playVibration(
+      800,
+      0,
+      1
     );
 
 
-    playPattern2();
-
-
     while (
-      digitalRead(button2Pin)
-        == LOW
+      digitalRead(
+        button2Pin
+      )
+      == LOW
     ) {
 
       delay(10);
@@ -597,55 +739,30 @@ void loop() {
   }
 
 
-  // -------------------------
-  // BLUETOOTH PATTERN 1
-  // -------------------------
-
+  // CUSTOM WEBSITE TEST
   if (
-    bluetoothCommand
-      == 'A'
+    pendingVibration
   ) {
 
-    bluetoothCommand =
-      '\0';
+    pendingVibration =
+      false;
 
 
     Serial.println(
-      "Bluetooth: Pattern 1"
+      "Playing custom vibration."
     );
 
 
-    playPattern1();
-  }
-
-
-  // -------------------------
-  // BLUETOOTH PATTERN 2
-  // -------------------------
-
-  if (
-    bluetoothCommand
-      == 'B'
-  ) {
-
-    bluetoothCommand =
-      '\0';
-
-
-    Serial.println(
-      "Bluetooth: Pattern 2"
+    playVibration(
+      pendingBuzz,
+      pendingPause,
+      pendingRepeats
     );
-
-
-    playPattern2();
   }
 
 
-  // -------------------------
-  // CHECK AUTOMATIC ALERT
-  // -------------------------
-
-  checkScheduledAlert();
+  // AUTOMATIC ALERTS
+  checkScheduledAlerts();
 
 
   delay(100);

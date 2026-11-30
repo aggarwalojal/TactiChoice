@@ -2,121 +2,412 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0"
+  >
 
   <title>TactiChoice</title>
 
-  <link rel="stylesheet" href="style.css">
+  <link
+    rel="stylesheet"
+    href="style.css"
+  >
 </head>
 
 <body>
 
-  <h1>TactiChoice</h1>
-  <p>Personalized tactile alerts</p>
+  <!-- TOP BAR -->
+  <header class="topbar">
 
-  <!-- Bluetooth connection -->
-  <button id="connectButton">
-    Connect TactiChoice
-  </button>
+    <div class="brand">
+      <div class="brand-mark">T</div>
 
+      <div>
+        <h1>TactiChoice</h1>
+        <p>Personalized tactile alerts</p>
+      </div>
+    </div>
 
-  <!-- Pattern 1 -->
-  <h2>Pattern 1</h2>
+    <div class="connection-box">
 
-  <p>Short – Short</p>
+      <div class="connection-status">
+        <span
+          id="connectionDot"
+          class="connection-dot"
+        ></span>
 
-  <input
-    id="pattern1Label"
-    type="text"
-    placeholder="What does Pattern 1 mean?"
-  >
+        <span id="connectionText">
+          Not connected
+        </span>
+      </div>
 
-  <button id="pattern1Button">
-    Test Pattern 1
-  </button>
+      <button
+        id="connectButton"
+        class="button primary-button"
+      >
+        Connect TactiChoice
+      </button>
 
+    </div>
 
-  <!-- Pattern 2 -->
-  <h2>Pattern 2</h2>
-
-  <p>Long vibration</p>
-
-  <input
-    id="pattern2Label"
-    type="text"
-    placeholder="What does Pattern 2 mean?"
-  >
-
-  <button id="pattern2Button">
-    Test Pattern 2
-  </button>
+  </header>
 
 
-  <hr>
+  <main class="container">
+
+    <!-- HERO -->
+    <section class="hero">
+
+      <div>
+        <p class="eyebrow">
+          TACTILE REMINDER SYSTEM
+        </p>
+
+        <h2>
+          Alerts you can feel.
+        </h2>
+
+        <p class="hero-description">
+          Create scheduled tactile reminders and
+          customize exactly how each vibration feels.
+        </p>
+      </div>
+
+      <div class="hero-stat">
+
+        <span id="alertCount">
+          0
+        </span>
+
+        <p>saved alerts</p>
+
+      </div>
+
+    </section>
 
 
-  <!-- Scheduled Alert -->
-  <h2>Scheduled Alert</h2>
-
-  <p>
-    Choose when you want TactiChoice to vibrate.
-  </p>
+    <div class="dashboard-grid">
 
 
-  <label for="alertTime">
-    Alert Time
-  </label>
+      <!-- CREATE ALERT -->
+      <section class="panel">
 
-  <br>
+        <div class="panel-heading">
 
-  <input
-    id="alertTime"
-    type="time"
-  >
+          <div>
+            <p class="section-label">
+              NEW REMINDER
+            </p>
 
+            <h2>
+              Create Alert
+            </h2>
+          </div>
 
-  <br><br>
-
-
-  <label for="schedulePattern">
-    Vibration Pattern
-  </label>
-
-  <br>
-
-  <select id="schedulePattern">
-
-    <option value="A">
-      Pattern 1 - Short Short
-    </option>
-
-    <option value="B">
-      Pattern 2 - Long
-    </option>
-
-  </select>
+        </div>
 
 
-  <br><br>
+        <form id="alertForm">
+
+          <!-- LABEL -->
+          <div class="form-group">
+
+            <label for="alertLabel">
+              Alert name
+            </label>
+
+            <input
+              id="alertLabel"
+              type="text"
+              maxlength="40"
+              placeholder="Example: Take medication"
+            >
+
+          </div>
 
 
-  <button id="setScheduleButton">
-    Set Daily Alert
-  </button>
+          <!-- TIME -->
+          <div class="form-group">
+
+            <label for="alertTime">
+              Alert time
+            </label>
+
+            <input
+              id="alertTime"
+              type="time"
+              required
+            >
+
+          </div>
 
 
-  <button id="clearScheduleButton">
-    Clear Alert
-  </button>
+          <!-- VIBRATION -->
+          <div class="vibration-section">
+
+            <div class="vibration-heading">
+
+              <div>
+                <p class="section-label">
+                  VIBRATION BUILDER
+                </p>
+
+                <h3>
+                  Customize the vibration
+                </h3>
+              </div>
+
+            </div>
 
 
-  <p id="scheduleStatus">
-    No alert scheduled.
-  </p>
+            <!-- BUZZ LENGTH -->
+            <div class="slider-group">
+
+              <div class="slider-header">
+
+                <label for="buzzDuration">
+                  Buzz length
+                </label>
+
+                <span id="buzzDurationValue">
+                  200 ms
+                </span>
+
+              </div>
+
+              <input
+                id="buzzDuration"
+                type="range"
+                min="50"
+                max="1200"
+                step="50"
+                value="200"
+              >
+
+            </div>
 
 
-  <!-- JavaScript -->
-<script src="script.js?v=1001"></script>
+            <!-- PAUSE LENGTH -->
+            <div class="slider-group">
+
+              <div class="slider-header">
+
+                <label for="pauseDuration">
+                  Pause between buzzes
+                </label>
+
+                <span id="pauseDurationValue">
+                  200 ms
+                </span>
+
+              </div>
+
+              <input
+                id="pauseDuration"
+                type="range"
+                min="0"
+                max="1200"
+                step="50"
+                value="200"
+              >
+
+            </div>
+
+
+            <!-- REPEATS -->
+            <div class="slider-group">
+
+              <div class="slider-header">
+
+                <label for="repeatCount">
+                  Number of buzzes
+                </label>
+
+                <span id="repeatCountValue">
+                  2
+                </span>
+
+              </div>
+
+              <input
+                id="repeatCount"
+                type="range"
+                min="1"
+                max="8"
+                step="1"
+                value="2"
+              >
+
+            </div>
+
+
+            <!-- VISUAL PREVIEW -->
+            <div>
+
+              <p class="preview-label">
+                Vibration preview
+              </p>
+
+              <div
+                id="vibrationPreview"
+                class="vibration-preview"
+              ></div>
+
+            </div>
+
+
+            <button
+              type="button"
+              id="testCustomButton"
+              class="button secondary-button"
+            >
+              Test Vibration
+            </button>
+
+          </div>
+
+
+          <!-- SAVE -->
+          <div class="form-actions">
+
+            <button
+              id="saveAlertButton"
+              type="submit"
+              class="button primary-button"
+            >
+              + Add Alert
+            </button>
+
+            <button
+              id="cancelEditButton"
+              type="button"
+              class="button ghost-button"
+              hidden
+            >
+              Cancel
+            </button>
+
+          </div>
+
+        </form>
+
+      </section>
+
+
+      <!-- ALERT LIST -->
+      <section class="panel">
+
+        <div class="panel-heading">
+
+          <div>
+            <p class="section-label">
+              MY REMINDERS
+            </p>
+
+            <h2>
+              Your Alerts
+            </h2>
+          </div>
+
+
+          <button
+            id="syncButton"
+            class="button small-button"
+          >
+            Sync
+          </button>
+
+        </div>
+
+
+        <p
+          id="deviceMessage"
+          class="device-message"
+        >
+          Connect TactiChoice to sync alerts.
+        </p>
+
+
+        <div
+          id="emptyState"
+          class="empty-state"
+        >
+
+          <div class="empty-icon">
+            +
+          </div>
+
+          <h3>
+            No alerts yet
+          </h3>
+
+          <p>
+            Create your first tactile reminder.
+          </p>
+
+        </div>
+
+
+        <div id="alertsList"></div>
+
+      </section>
+
+    </div>
+
+
+    <!-- QUICK TESTS -->
+    <section class="panel quick-panel">
+
+      <div>
+
+        <p class="section-label">
+          QUICK TEST
+        </p>
+
+        <h2>
+          Try a vibration
+        </h2>
+
+        <p>
+          Test the two original TactiChoice patterns.
+        </p>
+
+      </div>
+
+
+      <div class="quick-buttons">
+
+        <button
+          id="pattern1Button"
+          class="button secondary-button"
+        >
+          Short — Short
+        </button>
+
+        <button
+          id="pattern2Button"
+          class="button secondary-button"
+        >
+          Long Vibration
+        </button>
+
+      </div>
+
+    </section>
+
+
+    <p
+      id="pageStatus"
+      class="page-status"
+      aria-live="polite"
+    ></p>
+
+  </main>
+
+
+  <script src="script.js?v=2000"></script>
 
 </body>
 </html>
