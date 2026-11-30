@@ -4,766 +4,289 @@
 #include <time.h>
 #include <vector>
 
-
 const int motorPin = 25;
-
 const int button1Pin = 26;
 const int button2Pin = 27;
 
+#define SERVICE_UUID "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
+#define CHARACTERISTIC_UUID "beb5483e-36e1-4688-b7f5-ea07361b26a8"
 
-#define SERVICE_UUID \
-  "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
+const uint8_t MAX_SEGMENTS = 8;
+const size_t MAX_SCHEDULES = 64;
+const char* DURATION_CODES = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcde";
 
-#define CHARACTERISTIC_UUID \
-  "beb5483e-36e1-4688-b7f5-ea07361b26a8"
-
-
-// ============================
-// ALERT STRUCTURE
-// ============================
+struct VibrationSegment {
+  bool buzz;
+  uint16_t durationMs;
+};
 
 struct AlertSchedule {
-
-  int hour;
-
-  int minute;
-
-  int buzzDuration;
-
-  int pauseDuration;
-
-  int repeats;
-
+  int minuteOfDay;
+  VibrationSegment segments[MAX_SEGMENTS];
+  uint8_t segmentCount;
   int lastTriggeredDay;
 };
 
-
-std::vector<AlertSchedule>
-  schedules;
-
-
-// ============================
-// CLOCK
-// ============================
+std::vector<AlertSchedule> schedules;
 
 bool clockSynced = false;
-
 int timezoneOffsetMinutes = 0;
 
+volatile bool pendingPatternReady = false;
+VibrationSegment pendingSegments[MAX_SEGMENTS];
+uint8_t pendingSegmentCount = 0;
 
-// ============================
-// PENDING TEST VIBRATION
-// ============================
-
-volatile bool
-  pendingVibration = false;
-
-int pendingBuzz = 0;
-
-int pendingPause = 0;
-
-int pendingRepeats = 0;
-
-
-// ============================
-// PLAY CUSTOM VIBRATION
-// ============================
-
-void playVibration(
-  int buzzDuration,
-  int pauseDuration,
-  int repeats
-) {
-
-  buzzDuration =
-    constrain(
-      buzzDuration,
-      50,
-      1200
-    );
-
-
-  pauseDuration =
-    constrain(
-      pauseDuration,
-      0,
-      1200
-    );
-
-
-  repeats =
-    constrain(
-      repeats,
-      1,
-      8
-    );
-
-
-  for (
-    int i = 0;
-    i < repeats;
-    i++
-  ) {
-
-    digitalWrite(
-      motorPin,
-      HIGH
-    );
-
-
-    delay(
-      buzzDuration
-    );
-
-
-    digitalWrite(
-      motorPin,
-      LOW
-    );
-
-
-    if (
-      i <
-      repeats - 1
-    ) {
-
-      delay(
-        pauseDuration
-      );
+int decodeDurationCode(char code) {
+  for (int i = 0; i < 40; i++) {
+    if (DURATION_CODES[i] == code) {
+      return (i + 1) * 50;
     }
   }
+  return -1;
 }
 
+bool parsePattern(
+  const std::string& encoded,
+  VibrationSegment* output,
+  uint8_t& outputCount
+) {
+  outputCount = 0;
 
-// ============================
-// BLE CALLBACK
-// ============================
+  if (encoded.empty() || encoded.length() % 2 != 0) {
+    return false;
+  }
 
-class CommandCallbacks :
-  public NimBLECharacteristicCallbacks {
+  if (encoded.length() / 2 > MAX_SEGMENTS) {
+    return false;
+  }
 
+  for (size_t i = 0; i < encoded.length(); i += 2) {
+    char type = encoded[i];
+    int duration = decodeDurationCode(encoded[i + 1]);
+
+    if ((type != 'B' && type != 'P') || duration < 0) {
+      return false;
+    }
+
+    output[outputCount].buzz = type == 'B';
+    output[outputCount].durationMs = static_cast<uint16_t>(duration);
+    outputCount++;
+  }
+
+  return outputCount > 0;
+}
+
+void playPattern(
+  const VibrationSegment* segments,
+  uint8_t count
+) {
+  for (uint8_t i = 0; i < count; i++) {
+    if (segments[i].buzz) {
+      digitalWrite(motorPin, HIGH);
+      delay(segments[i].durationMs);
+      digitalWrite(motorPin, LOW);
+    } else {
+      digitalWrite(motorPin, LOW);
+      delay(segments[i].durationMs);
+    }
+  }
+
+  digitalWrite(motorPin, LOW);
+}
+
+class CommandCallbacks : public NimBLECharacteristicCallbacks {
   void onWrite(
-    NimBLECharacteristic*
-      characteristic,
-
-    NimBLEConnInfo&
-      connInfo
+    NimBLECharacteristic* pCharacteristic,
+    NimBLEConnInfo& connInfo
   ) override {
-
-    std::string value =
-      characteristic
-        ->getValue();
-
+    std::string value = pCharacteristic->getValue();
 
     if (value.empty()) {
       return;
     }
 
+    Serial.print("Received: ");
+    Serial.println(value.c_str());
 
-    Serial.print(
-      "Received: "
-    );
+    // T<unix epoch>
+    if (value[0] == 'T') {
+      long epoch = atol(value.substr(1).c_str());
 
-    Serial.println(
-      value.c_str()
-    );
-
-
-    // ========================
-    // TIME
-    //
-    // T1795993200
-    // ========================
-
-    if (
-      value[0] == 'T'
-    ) {
-
-      long epoch =
-        atol(
-          value
-            .substr(1)
-            .c_str()
-        );
-
-
-      if (
-        epoch >
-        1000000000
-      ) {
-
+      if (epoch > 1000000000) {
         struct timeval tv;
-
-        tv.tv_sec =
-          epoch;
-
-        tv.tv_usec =
-          0;
-
-
-        settimeofday(
-          &tv,
-          nullptr
-        );
-
-
-        clockSynced =
-          true;
-
-
-        Serial.println(
-          "Clock synchronized."
-        );
+        tv.tv_sec = epoch;
+        tv.tv_usec = 0;
+        settimeofday(&tv, nullptr);
+        clockSynced = true;
+        Serial.println("Clock synchronized.");
       }
 
-
       return;
     }
 
-
-    // ========================
-    // TIMEZONE
-    //
-    // Z-300
-    // ========================
-
-    if (
-      value[0] == 'Z'
-    ) {
-
-      timezoneOffsetMinutes =
-        atoi(
-          value
-            .substr(1)
-            .c_str()
-        );
-
-
-      Serial.print(
-        "Timezone offset: "
-      );
-
-      Serial.println(
-        timezoneOffsetMinutes
-      );
-
-
+    // Z<timezone offset in minutes>
+    if (value[0] == 'Z') {
+      timezoneOffsetMinutes = atoi(value.substr(1).c_str());
+      Serial.print("Timezone offset: ");
+      Serial.println(timezoneOffsetMinutes);
       return;
     }
 
-
-    // ========================
-    // CLEAR ALL SCHEDULES
-    //
-    // C
-    // ========================
-
-    if (
-      value == "C"
-    ) {
-
+    // C = clear schedules before a fresh sync.
+    if (value == "C") {
       schedules.clear();
-
-
-      Serial.println(
-        "All schedules cleared."
-      );
-
-
+      Serial.println("All schedules cleared.");
       return;
     }
 
+    // P<compact pattern>
+    // Example: PB4P4BG = buzz 200, pause 200, buzz 800.
+    if (value[0] == 'P') {
+      VibrationSegment parsed[MAX_SEGMENTS];
+      uint8_t count = 0;
 
-    // ========================
-    // ADD SCHEDULE
-    //
-    // S8,30,200,200,2
-    //
-    // hour
-    // minute
-    // buzz
-    // pause
-    // repeats
-    // ========================
-
-    if (
-      value[0] == 'S'
-    ) {
-
-      int hour;
-      int minute;
-
-      int buzz;
-
-      int pause;
-
-      int repeats;
-
-
-      int parsed =
-        sscanf(
-          value.c_str(),
-          "S%d,%d,%d,%d,%d",
-
-          &hour,
-          &minute,
-          &buzz,
-          &pause,
-          &repeats
-        );
-
-
-      if (
-        parsed == 5
-        &&
-        hour >= 0
-        &&
-        hour <= 23
-        &&
-        minute >= 0
-        &&
-        minute <= 59
-      ) {
-
-        AlertSchedule alert;
-
-
-        alert.hour =
-          hour;
-
-        alert.minute =
-          minute;
-
-
-        alert.buzzDuration =
-          constrain(
-            buzz,
-            50,
-            1200
-          );
-
-
-        alert.pauseDuration =
-          constrain(
-            pause,
-            0,
-            1200
-          );
-
-
-        alert.repeats =
-          constrain(
-            repeats,
-            1,
-            8
-          );
-
-
-        alert.lastTriggeredDay =
-          -1;
-
-
-        schedules.push_back(
-          alert
-        );
-
-
-        Serial.print(
-          "Schedule added: "
-        );
-
-        Serial.print(
-          hour
-        );
-
-        Serial.print(":");
-
-        if (
-          minute < 10
-        ) {
-
-          Serial.print("0");
+      if (parsePattern(value.substr(1), parsed, count)) {
+        for (uint8_t i = 0; i < count; i++) {
+          pendingSegments[i] = parsed[i];
         }
 
-        Serial.println(
-          minute
-        );
-
-
-        Serial.print(
-          "Total schedules: "
-        );
-
-        Serial.println(
-          schedules.size()
-        );
+        pendingSegmentCount = count;
+        pendingPatternReady = true;
       }
-
 
       return;
     }
 
+    // S<3-char base36 minute-of-day><compact pattern>
+    // Example: S0DCB4P4BG = 8:00 AM + custom pattern.
+    if (value[0] == 'S' && value.length() >= 6) {
+      std::string minuteCode = value.substr(1, 3);
+      int minuteOfDay = static_cast<int>(strtol(minuteCode.c_str(), nullptr, 36));
 
-    // ========================
-    // PLAY CUSTOM VIBRATION
-    //
-    // P200,200,2
-    // ========================
-
-    if (
-      value[0] == 'P'
-    ) {
-
-      int buzz;
-
-      int pause;
-
-      int repeats;
-
-
-      int parsed =
-        sscanf(
-          value.c_str(),
-          "P%d,%d,%d",
-
-          &buzz,
-          &pause,
-          &repeats
-        );
-
-
-      if (
-        parsed == 3
-      ) {
-
-        pendingBuzz =
-          constrain(
-            buzz,
-            50,
-            1200
-          );
-
-
-        pendingPause =
-          constrain(
-            pause,
-            0,
-            1200
-          );
-
-
-        pendingRepeats =
-          constrain(
-            repeats,
-            1,
-            8
-          );
-
-
-        pendingVibration =
-          true;
+      if (minuteOfDay < 0 || minuteOfDay >= 1440) {
+        return;
       }
 
+      if (schedules.size() >= MAX_SCHEDULES) {
+        Serial.println("Schedule limit reached.");
+        return;
+      }
 
+      AlertSchedule schedule;
+      schedule.minuteOfDay = minuteOfDay;
+      schedule.lastTriggeredDay = -1;
+
+      if (!parsePattern(value.substr(4), schedule.segments, schedule.segmentCount)) {
+        return;
+      }
+
+      schedules.push_back(schedule);
+
+      Serial.print("Schedule added. Total: ");
+      Serial.println(schedules.size());
       return;
     }
   }
 };
 
-
-CommandCallbacks
-  commandCallbacks;
-
-
-// ============================
-// CHECK ALL ALERTS
-// ============================
+CommandCallbacks commandCallbacks;
 
 void checkScheduledAlerts() {
-
-  if (
-    !clockSynced
-  ) {
-
+  if (!clockSynced) {
     return;
   }
 
-
-  time_t now =
-    time(nullptr);
-
-
-  time_t localNow =
-    now +
-    (
-      timezoneOffsetMinutes
-      * 60
-    );
-
-
+  time_t now = time(nullptr);
+  time_t localNow = now + timezoneOffsetMinutes * 60;
   struct tm currentTime;
+  gmtime_r(&localNow, &currentTime);
 
+  int minuteOfDay = currentTime.tm_hour * 60 + currentTime.tm_min;
+  int dayKey = ((currentTime.tm_year + 1900) * 1000) + currentTime.tm_yday;
 
-  gmtime_r(
-    &localNow,
-    &currentTime
-  );
-
-
-  int dayKey =
-    (
-      (
-        currentTime.tm_year
-        + 1900
-      )
-      * 1000
-    )
-    +
-    currentTime.tm_yday;
-
-
-  for (
-    auto &alert :
-    schedules
-  ) {
-
+  for (auto& schedule : schedules) {
     if (
-      currentTime.tm_hour
-        == alert.hour
-
-      &&
-
-      currentTime.tm_min
-        == alert.minute
-
-      &&
-
-      alert.lastTriggeredDay
-        != dayKey
+      schedule.minuteOfDay == minuteOfDay &&
+      schedule.lastTriggeredDay != dayKey
     ) {
+      schedule.lastTriggeredDay = dayKey;
 
-      alert.lastTriggeredDay =
-        dayKey;
-
-
-      Serial.println(
-        "Scheduled alert triggered!"
-      );
-
-
-      playVibration(
-        alert.buzzDuration,
-        alert.pauseDuration,
-        alert.repeats
-      );
+      Serial.println("Scheduled alert triggered.");
+      playPattern(schedule.segments, schedule.segmentCount);
     }
   }
 }
-
-
-// ============================
-// SETUP
-// ============================
 
 void setup() {
+  Serial.begin(115200);
 
-  Serial.begin(
-    115200
+  pinMode(motorPin, OUTPUT);
+  pinMode(button1Pin, INPUT_PULLUP);
+  pinMode(button2Pin, INPUT_PULLUP);
+  digitalWrite(motorPin, LOW);
+
+  Serial.println("Starting TactiChoice...");
+
+  NimBLEDevice::init("TactiChoice");
+
+  NimBLEServer* server = NimBLEDevice::createServer();
+  server->advertiseOnDisconnect(true);
+
+  NimBLEService* service = server->createService(SERVICE_UUID);
+
+  NimBLECharacteristic* characteristic = service->createCharacteristic(
+    CHARACTERISTIC_UUID,
+    NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR
   );
 
-
-  pinMode(
-    motorPin,
-    OUTPUT
-  );
-
-
-  pinMode(
-    button1Pin,
-    INPUT_PULLUP
-  );
-
-
-  pinMode(
-    button2Pin,
-    INPUT_PULLUP
-  );
-
-
-  digitalWrite(
-    motorPin,
-    LOW
-  );
-
-
-  Serial.println(
-    "Starting TactiChoice..."
-  );
-
-
-  NimBLEDevice::init(
-    "TactiChoice"
-  );
-
-
-  NimBLEServer* server =
-    NimBLEDevice::
-      createServer();
-
-
-  server
-    ->advertiseOnDisconnect(
-      true
-    );
-
-
-  NimBLEService* service =
-    server
-      ->createService(
-        SERVICE_UUID
-      );
-
-
-  NimBLECharacteristic*
-    characteristic =
-      service
-        ->createCharacteristic(
-
-          CHARACTERISTIC_UUID,
-
-          NIMBLE_PROPERTY::WRITE
-          |
-          NIMBLE_PROPERTY::WRITE_NR
-
-        );
-
-
-  characteristic
-    ->setCallbacks(
-      &commandCallbacks
-    );
-
-
+  characteristic->setCallbacks(&commandCallbacks);
   service->start();
 
-
-  NimBLEAdvertising*
-    advertising =
-      NimBLEDevice::
-        getAdvertising();
-
-
-  advertising->setName(
-    "TactiChoice"
-  );
-
-
-  advertising
-    ->addServiceUUID(
-      SERVICE_UUID
-    );
-
-
+  NimBLEAdvertising* advertising = NimBLEDevice::getAdvertising();
+  advertising->setName("TactiChoice");
+  advertising->addServiceUUID(SERVICE_UUID);
   advertising->start();
 
-
-  Serial.println(
-    "TactiChoice Ready"
-  );
-
-
-  Serial.println(
-    "Bluetooth advertising..."
-  );
+  Serial.println("TactiChoice Ready");
+  Serial.println("Bluetooth advertising...");
 }
 
-
-// ============================
-// LOOP
-// ============================
-
 void loop() {
+  if (digitalRead(button1Pin) == LOW) {
+    const VibrationSegment pattern1[] = {
+      { true, 200 },
+      { false, 200 },
+      { true, 200 }
+    };
 
+    Serial.println("Physical Button: Short-Short");
+    playPattern(pattern1, 3);
 
-  // PHYSICAL BUTTON 1
-  if (
-    digitalRead(
-      button1Pin
-    )
-    == LOW
-  ) {
-
-    playVibration(
-      200,
-      200,
-      2
-    );
-
-
-    while (
-      digitalRead(
-        button1Pin
-      )
-      == LOW
-    ) {
-
+    while (digitalRead(button1Pin) == LOW) {
       delay(10);
     }
   }
 
+  if (digitalRead(button2Pin) == LOW) {
+    const VibrationSegment pattern2[] = {
+      { true, 800 }
+    };
 
-  // PHYSICAL BUTTON 2
-  if (
-    digitalRead(
-      button2Pin
-    )
-    == LOW
-  ) {
+    Serial.println("Physical Button: Long");
+    playPattern(pattern2, 1);
 
-    playVibration(
-      800,
-      0,
-      1
-    );
-
-
-    while (
-      digitalRead(
-        button2Pin
-      )
-      == LOW
-    ) {
-
+    while (digitalRead(button2Pin) == LOW) {
       delay(10);
     }
   }
 
+  if (pendingPatternReady) {
+    pendingPatternReady = false;
 
-  // CUSTOM WEBSITE TEST
-  if (
-    pendingVibration
-  ) {
-
-    pendingVibration =
-      false;
-
-
-    Serial.println(
-      "Playing custom vibration."
-    );
-
-
-    playVibration(
-      pendingBuzz,
-      pendingPause,
-      pendingRepeats
-    );
+    Serial.println("Playing custom vibration.");
+    playPattern(pendingSegments, pendingSegmentCount);
   }
 
-
-  // AUTOMATIC ALERTS
   checkScheduledAlerts();
-
-
   delay(100);
 }
